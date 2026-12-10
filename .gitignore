@@ -1,0 +1,4 @@
+# Les sauvegardes contiennent tes adresses et tes pseudos : jamais dans un dépôt public.
+cpts-sauvegarde-*.json
+
+.claude/
