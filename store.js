@@ -4,7 +4,7 @@
 //
 // {
 //   emails:    [{ id, address, label, color }],
-//   platforms: [{ id, name }],
+//   platforms: [{ id, name, category }],  (category vide : celle du catalogue)
 //   links:     { [platformId]: { [emailId]: { status, accounts: [{ username, note }] } } },
 //   lastBackup, changedSinceBackup
 // }
@@ -60,7 +60,7 @@ const Store = (() => {
       const name = text(platform?.name).trim();
       if (!id || !name || platformIds.has(id)) continue;
       platformIds.add(id);
-      clean.platforms.push({ id, name });
+      clean.platforms.push({ id, name, category: text(platform.category, 60) });
     }
     sortPlatforms(clean);
     for (const platformId of platformIds) {
@@ -138,11 +138,11 @@ const Store = (() => {
   }
 
   function tally(pairs) {
-    const total = { accounts: 0, unknown: 0 };
+    const total = { accounts: 0, yes: 0, no: 0, unknown: 0 };
     for (const [platformId, emailId] of pairs) {
       const entry = link(platformId, emailId);
       total.accounts += countAccounts(entry);
-      if (entry.status === 'unknown') total.unknown += 1;
+      total[entry.status] += 1;
     }
     return total;
   }
@@ -220,7 +220,7 @@ const Store = (() => {
       // Une plateforme renommée garde son ancien id, qui peut donc être déjà pris.
       const base = slug(name);
       const id = base && !platform(base) ? base : newId();
-      state.platforms.push({ id, name: name.trim() });
+      state.platforms.push({ id, name: name.trim(), category: '' });
       added.push(id);
     }
     sortPlatforms(state);
@@ -228,8 +228,8 @@ const Store = (() => {
     return added;
   }
 
-  function renamePlatform(id, name) {
-    platform(id).name = name;
+  function updatePlatform(id, values) {
+    Object.assign(platform(id), values);
     sortPlatforms(state);
     changed();
   }
@@ -348,7 +348,7 @@ const Store = (() => {
     load, email, platform, findAddress, findPlatform, link, slug, fold,
     platformTally, emailTally, fullTally, search,
     extractEmails, addEmails, updateEmail, removeEmail,
-    addPlatforms, renamePlatform, removePlatform,
+    addPlatforms, updatePlatform, removePlatform,
     setLink, markRemainingAsNo, parseSheet, importSheet,
     exportJson, importJson, clear, snapshot, restore,
   };

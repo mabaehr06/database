@@ -20,10 +20,12 @@ Puis ouvrir <http://localhost:4173>. Les données saisies en local ne suivent pa
 
 | Fichier | Rôle |
 | --- | --- |
-| `catalogue.js` | Liste des plateformes proposées, à compléter librement |
+| `catalogue.js` | Plateformes proposées, rangées par catégorie, à compléter librement |
+| `logos.js` | Logos des plateformes, issus de [Simple Icons](https://simpleicons.org) (CC0). Sans logo, le site affiche les initiales |
 | `store.js` | Données : lecture, enregistrement, recherche, import et export |
 | `app.js` | Affichage et navigation |
-| `style.css` | Apparence, en clair et en sombre |
+| `style.css` | Apparence |
+| `fonts/` | Police [Urbanist](https://github.com/coreyhu/Urbanist), licence OFL |
 
 ## Sauvegardes
 

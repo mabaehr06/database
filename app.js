@@ -2,9 +2,12 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const main = $('main');
+  const main = $('content');
   const searchBox = $('search');
   const toast = $('toast');
+
+  // Met à jour les compteurs de la page affichée sans la redessiner, pour ne pas perdre le champ en cours de saisie.
+  let refreshPage = () => {};
 
   // --- Petits outils ---
 
@@ -15,6 +18,7 @@
       if (value === undefined || value === null || value === false) continue;
       if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
       else if (key === 'color') node.style.setProperty('--hue', `var(--hue-${value})`);
+      else if (key === 'vars') Object.entries(value).forEach(([name, v]) => node.style.setProperty(name, v));
       else if (key === 'value' || key === 'checked') node[key] = value;
       else node.setAttribute(key, value === true ? '' : value);
     }
@@ -33,6 +37,79 @@
     const twins = Store.state.emails.filter((e) => !e.label && e.address.split('@')[0] === local);
     return twins.length > 1 ? email.address : local;
   }
+
+  // --- Logos, icônes et catégories ---
+
+  function svg(className, path) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    node.setAttribute('viewBox', '0 0 24 24');
+    node.setAttribute('class', className);
+    node.setAttribute('aria-hidden', 'true');
+    shape.setAttribute('d', path);
+    node.append(shape);
+    return node;
+  }
+
+  const ICONS = {
+    back: 'M15 5l-7 7 7 7',
+    close: 'M7 7l10 10M17 7L7 17',
+    copy: 'M9 9h11v11H9zM5.5 15H4V4h11v1.5',
+    plus: 'M12 6v12M6 12h12',
+    // Catégories (voir catalogue.js)
+    gamepad: 'M7 8h10a4.5 4.5 0 0 1 4.4 5.4l-.6 2.8a2.3 2.3 0 0 1-4 1L14.6 15H9.4l-2.2 2.2a2.3 2.3 0 0 1-4-1l-.6-2.8A4.5 4.5 0 0 1 7 8zM8 10.2v3M6.5 11.7h3M15.3 12.5h.01M17.5 10.8h.01',
+    dice: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 8.5a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0M11.5 12a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0M15 15.5a.5.5 0 1 0 1 0a.5.5 0 1 0-1 0',
+    heart: 'M12 19.5C6 15.5 3.5 12.3 3.5 9A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.5 2c0 3.3-2.5 6.5-8.5 10.5z',
+    bubble: 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
+    play: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM10 8.5l5.5 3.5-5.5 3.5z',
+    code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14',
+    bag: 'M5.5 8h13l1 12h-15zM8.5 8V7a3.5 3.5 0 0 1 7 0v1',
+    grid: 'M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z',
+  };
+  const icon = (name) => svg('icon', ICONS[name]);
+  const iconButton = (name, label, onclick) =>
+    h('button', { type: 'button', class: `icon-button ${name}`, title: label, 'aria-label': label, onclick }, icon(name));
+
+  function initials(name) {
+    if (name.length <= 3) return name;
+    const words = name.split(/[\s.]+/).filter(Boolean);
+    return words.slice(0, 3).map((word) => [...word][0]).join('');
+  }
+
+  // Une plateforme renommée garde le logo de son nom d'origine, que l'on retrouve dans son id.
+  function logo(name, id = '') {
+    const key = [Store.slug(name), id].find((k) => Object.hasOwn(LOGOS, k));
+    return h('span', { class: 'logo', 'aria-hidden': 'true' }, key ? svg('mark', LOGOS[key]) : initials(name));
+  }
+
+  const CATEGORIES = [...CATALOGUE.map((group) => group.category), 'Autres'];
+
+  const categoryIcon = (category) => CATALOGUE.find((group) => group.category === category)?.icon ?? 'grid';
+
+  function categoryOf(platform) {
+    if (CATEGORIES.includes(platform.category)) return platform.category;
+    const keys = [Store.slug(platform.name), platform.id];
+    return CATALOGUE.find((group) => group.names.some((n) => keys.includes(Store.slug(n))))?.category ?? 'Autres';
+  }
+
+  function platformGroups() {
+    return CATEGORIES
+      .map((category) => ({ category, platforms: Store.state.platforms.filter((p) => categoryOf(p) === category) }))
+      .filter((group) => group.platforms.length);
+  }
+  const orderedPlatforms = () => platformGroups().flatMap((group) => group.platforms);
+
+  const avatar = (email) => h('span', { class: 'avatar', color: email.color, 'aria-hidden': 'true' }, [...emailName(email)][0].toUpperCase());
+
+  // Titre de page, affiché à côté de la recherche.
+  function pageHead({ before, title, hint, actions }) {
+    return h('div', { class: 'head' },
+      before,
+      h('div', { class: 'head-text' }, h('h1', { tabindex: '-1' }, title), hint && h('p', { class: 'hint' }, hint)),
+      actions && h('div', { class: 'actions' }, actions));
+  }
+
+  // --- Messages et annulation ---
 
   let toastTimer;
   function showToast(message, undo) {
@@ -106,7 +183,7 @@
           showToast("Ce fichier n'est pas une sauvegarde cpts. Rien n'a été modifié.");
           return;
         }
-        visit('#/tableau');
+        visit('#/');
         showToast('Sauvegarde restaurée', hadData ? () => { Store.restore(before); render(); } : undefined);
       },
     });
@@ -137,13 +214,8 @@
     area.addEventListener('input', refresh);
     refresh();
 
-    return h('section', { class: 'page narrow' },
-      firstTime
-        ? [
-          h('h1', { tabindex: '-1' }, 'Quelle adresse est reliée à quel compte ?'),
-          h('p', { class: 'lead' }, "Commence par lister toutes tes adresses mail. Ensuite tu choisiras les plateformes que tu utilises, puis tu noteras qui a un compte où."),
-        ]
-        : h('h1', { tabindex: '-1' }, 'Ajouter des adresses'),
+    const body = h('section', { class: 'panel narrow' },
+      firstTime && h('p', { class: 'lead' }, "Commence par lister toutes tes adresses mail. Ensuite tu choisiras les plateformes que tu utilises, puis tu noteras qui a un compte où."),
       h('form', {
         class: 'stack',
         onsubmit: (event) => {
@@ -152,7 +224,7 @@
           if (!fresh.length) return;
           Store.addEmails(fresh);
           navigator.storage?.persist?.();
-          visit(Store.state.platforms.length ? '#/adresses' : '#/ajouter-plateformes');
+          visit(Store.state.platforms.length ? emailHref(Store.findAddress(fresh[0]).id) : '#/ajouter-plateformes');
         },
       },
       h('label', { for: 'emails-input' }, 'Tes adresses mail'),
@@ -161,8 +233,10 @@
         submit,
         firstTime
           ? backupPicker("J'ai déjà une sauvegarde", 'button')
-          : h('a', { class: 'button', href: '#/adresses' }, 'Retour'))),
+          : h('a', { class: 'button', href: '#/' }, 'Retour'))),
       firstTime && h('p', { class: 'hint' }, "Tout reste dans ce navigateur, rien n'est envoyé en ligne. N'y mets pas tes mots de passe : un gestionnaire est fait pour ça."));
+    const title = firstTime ? 'Quelle adresse est reliée à quel compte ?' : 'Ajouter des adresses';
+    return { name: firstTime ? 'Bienvenue' : title, head: pageHead({ title }), body };
   }
 
   function viewAddPlatforms(firstTime) {
@@ -187,7 +261,7 @@
             refreshSubmit();
           },
         }),
-        h('span', {}, name));
+        h('span', {}, logo(name), name));
     }
 
     function addCustom(name) {
@@ -228,8 +302,8 @@
     refreshList();
     refreshSubmit();
 
-    return h('section', { class: 'page' },
-      h('h1', { tabindex: '-1' }, firstTime ? 'Où as-tu des comptes ?' : 'Ajouter des plateformes'),
+    const title = firstTime ? 'Où as-tu des comptes ?' : 'Ajouter des plateformes';
+    const body = h('section', { class: 'panel' },
       firstTime && h('p', { class: 'lead' }, "Coche tout ce que tu utilises, même si tu ne sais plus avec quelle adresse. Tu pourras en ajouter d'autres plus tard."),
       h('form', {
         class: 'stack',
@@ -237,102 +311,233 @@
           event.preventDefault();
           if (!chosen.size) return;
           const added = Store.addPlatforms([...chosen.values()]);
-          const first = Store.state.platforms.find((p) => added.includes(p.id));
-          visit(first ? platformHref(first.id) : '#/plateformes');
+          const first = orderedPlatforms().find((p) => added.includes(p.id));
+          visit(first ? platformHref(first.id) : '#/');
         },
       },
       h('label', { for: 'platform-filter', class: 'visually-hidden' }, 'Filtrer les plateformes'),
       filter, list,
       h('div', { class: 'actions sticky' },
         submit,
-        !firstTime && h('a', { class: 'button', href: '#/plateformes' }, 'Retour'))));
+        !firstTime && h('a', { class: 'button', href: '#/' }, 'Retour'))));
+    return { name: title, head: pageHead({ title }), body };
   }
 
-  // --- Tableau complet ---
+  // --- Graphiques ---
+  // Partout, le même code : plein = compte, hachuré = à vérifier, pointillé = sans compte.
 
-  function tableCell(platform, email) {
-    const entry = Store.link(platform.id, email.id);
-    const names = entry.accounts.map((a) => a.username).filter(Boolean);
-    const state = { yes: 'compte', no: 'pas de compte', unknown: 'à vérifier' }[entry.status];
-    const shown = {
-      yes: names.length ? names[0] : 'Oui',
-      no: '–',
-      unknown: '?',
-    }[entry.status];
-    return h('td', {},
-      h('a', {
-        class: `cell ${entry.status}`,
-        color: email.color,
-        href: platformHref(platform.id, email.id),
-        title: entry.status === 'yes' && names.length ? names.join(', ') : undefined,
-        'aria-label': `${platform.name}, ${email.address} : ${entry.status === 'yes' && names.length ? names.join(', ') : state}`,
-      },
-      h('span', { class: names.length && entry.status === 'yes' ? 'mono' : undefined }, shown),
-      entry.status === 'yes' && names.length > 1 && h('small', {}, `+${names.length - 1}`)));
+  // Une colonne par élément, toutes à la même échelle. La valeur s'affiche au survol et au focus.
+  function barChart(columns) {
+    const sum = (column) => column.parts.reduce((total, [, value]) => total + value, 0);
+    const max = Math.max(1, ...columns.map(sum));
+    return h('ul', { class: 'bars' }, columns.map((column) => {
+      const content = [
+        h('span', { class: 'bar-stack' }, column.parts.filter(([, value]) => value).map(([kind, value]) =>
+          h('span', { class: `bar-part ${kind}`, vars: { '--size': `${(value / max) * 100}%` } }))),
+        column.mark,
+        h('span', { class: 'tip', 'aria-hidden': 'true' }, h('b', {}, column.value), column.name),
+      ];
+      const label = `${column.name} : ${column.value}`;
+      return h('li', {}, column.href
+        ? h('a', { class: 'bar', href: column.href, 'aria-label': label }, content)
+        : h('button', { type: 'button', class: 'bar', 'aria-label': label, onclick: column.onclick }, content));
+    }));
+  }
+
+  const legend = (keys) =>
+    h('p', { class: 'legend' }, keys.map(([kind, label]) => h('span', {}, h('i', { class: `key ${kind}` }), label)));
+
+  function statCard({ tone, title, value, note, keys, columns }) {
+    return h('section', { class: `card ${tone}` },
+      h('h2', {}, title),
+      h('p', { class: 'figure' }, h('strong', {}, String(value)), h('span', { class: 'badge' }, note)),
+      barChart(columns),
+      keys && legend(keys));
+  }
+
+  // Répartition d'une adresse ou d'une plateforme entre les trois états.
+  function meter({ yes, unknown, no }) {
+    const parts = [['full', yes, 'avec compte'], ['hatch', unknown, 'à vérifier'], ['dots', no, 'sans compte']];
+    return h('div', { class: 'meter' },
+      h('div', { class: 'meter-bar', 'aria-hidden': 'true' }, parts.filter(([, value]) => value).map(([kind, value]) =>
+        h('span', { class: kind, vars: { '--size': String(value) } }))),
+      h('ul', {}, parts.map(([kind, value, label]) => h('li', {},
+        h('strong', {}, String(value)), h('span', {}, h('i', { class: `key ${kind}` }), label)))));
+  }
+
+  // --- Accueil ---
+
+  // Vue d'ensemble quittée en dernier (accueil ou tableau) : c'est là que ramène la flèche d'une plateforme.
+  let overviewHref = '#/';
+
+  // Catégorie affichée dans la liste ; null = toutes.
+  let homeCategory = null;
+
+  function accountCell(platform, email, account) {
+    return h('li', {}, h('a', { class: 'cell', color: email.color, href: platformHref(platform.id, email.id), title: email.address },
+      h('b', {}, account.username || 'Oui'),
+      h('span', {}, emailName(email))));
+  }
+
+  function homeRow(platform) {
+    const { unknown } = Store.platformTally(platform.id);
+    const cells = Store.state.emails.flatMap((email) => {
+      const entry = Store.link(platform.id, email.id);
+      if (entry.status !== 'yes') return [];
+      const accounts = entry.accounts.length ? entry.accounts : [{ username: '' }];
+      return accounts.map((account) => accountCell(platform, email, account));
+    });
+    return h('li', { class: 'home-row' },
+      h('a', { class: 'home-name', href: platformHref(platform.id) }, logo(platform.name, platform.id), h('span', {}, platform.name)),
+      h('ul', { class: 'cells' },
+        cells,
+        unknown > 0 && h('li', { class: 'cell-todo' },
+          h('a', { class: 'cell hatch', href: platformHref(platform.id), 'aria-label': `${platform.name} : ${unknown} à vérifier` },
+            h('b', {}, String(unknown)), h('span', {}, 'à vérifier'))),
+        !cells.length && !unknown && h('li', { class: 'cell-none' }, 'Aucun compte')));
+  }
+
+  function platformPanel() {
+    const groups = platformGroups();
+    if (!groups.some((group) => group.category === homeCategory)) homeCategory = null;
+    const panel = h('section', { class: 'panel', id: 'platforms' });
+    const choose = (category) => {
+      homeCategory = category;
+      const fresh = platformPanel();
+      panel.replaceWith(fresh);
+      fresh.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+    };
+    const tab = (category, label) =>
+      h('button', { type: 'button', 'aria-pressed': String(homeCategory === category), onclick: () => choose(category) }, label);
+    const shown = groups.filter((group) => !homeCategory || group.category === homeCategory);
+    panel.append(
+      h('div', { class: 'panel-head' },
+        h('h2', {}, 'Plateformes'),
+        h('a', { class: 'button small', href: '#/ajouter-plateformes' }, 'Ajouter')),
+      groups.length > 1 ? h('div', { class: 'tabs', role: 'group', 'aria-label': 'Catégorie' },
+        tab(null, 'Toutes'), groups.map((group) => tab(group.category, group.category))) : '',
+      ...shown.map((group) => h('section', { class: 'group' },
+        h('h3', {}, icon(categoryIcon(group.category)), group.category),
+        h('ul', {}, group.platforms.map(homeRow)))));
+    return panel;
+  }
+
+  function showCategory(category) {
+    homeCategory = category;
+    $('platforms').replaceWith(platformPanel());
+    $('platforms').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+
+  function viewHome() {
+    overviewHref = '#/';
+    const { emails, platforms } = Store.state;
+    const total = Store.fullTally();
+    const next = orderedPlatforms().find((p) => Store.platformTally(p.id).unknown);
+    const groups = platformGroups().map((group) => {
+      const tallies = group.platforms.map((p) => Store.platformTally(p.id));
+      const used = tallies.filter((t) => t.accounts).length;
+      return {
+        ...group,
+        unknown: tallies.reduce((sum, t) => sum + t.unknown, 0),
+        used,
+        unused: tallies.length - used,
+        firstTodo: group.platforms[tallies.findIndex((t) => t.unknown)],
+      };
+    });
+    const used = groups.reduce((sum, group) => sum + group.used, 0);
+    const checked = Math.floor((1 - total.unknown / (emails.length * platforms.length)) * 100);
+
+    return {
+      name: 'Tous mes comptes',
+      head: pageHead({
+        title: 'Tous mes comptes',
+        hint: total.unknown ? `Il te reste ${plural(total.unknown, 'case')} à vérifier` : 'Tout est vérifié',
+        actions: next && h('a', { class: 'button primary', href: platformHref(next.id) }, 'Continuer à remplir'),
+      }),
+      body: [
+        h('div', { class: 'cards' },
+          statCard({
+            tone: 'lilac', title: 'Comptes', value: total.accounts, note: `sur ${plural(emails.length, 'adresse')}`,
+            columns: emails.map((e) => {
+              const { accounts } = Store.emailTally(e.id);
+              return { name: emailName(e), value: plural(accounts, 'compte'), parts: [['full', accounts]], href: emailHref(e.id), mark: h('i', { class: 'dot', color: e.color }) };
+            }),
+          }),
+          statCard({
+            tone: 'blue', title: 'À vérifier', value: total.unknown, note: `${checked} % déjà fait`,
+            columns: groups.map((g) => ({
+              name: g.category, value: `${g.unknown} à vérifier`, parts: [['hatch', g.unknown]], mark: icon(categoryIcon(g.category)),
+              ...(g.firstTodo ? { href: platformHref(g.firstTodo.id) } : { onclick: () => showCategory(g.category) }),
+            })),
+          }),
+          statCard({
+            tone: 'pink', title: 'Plateformes', value: platforms.length, note: `${used} avec un compte`,
+            keys: [['full', 'avec compte'], ['dots', 'sans compte']],
+            columns: groups.map((g) => ({
+              name: g.category, value: `${g.used} sur ${g.platforms.length} avec un compte`,
+              parts: [['dots', g.unused], ['full', g.used]], mark: icon(categoryIcon(g.category)), onclick: () => showCategory(g.category),
+            })),
+          })),
+        platformPanel(),
+      ],
+    };
+  }
+
+  // --- Tableau complet : une ligne par plateforme, une colonne par adresse ---
+
+  // Case ouverte depuis le tableau, pour y revenir au même endroit.
+  let openedTile = '';
+
+  function tile(platform, email) {
+    const { status, accounts } = Store.link(platform.id, email.id);
+    const href = platformHref(platform.id, email.id);
+    const names = accounts.map((a) => a.username || 'sans pseudo').join(', ');
+    const label = { yes: names || 'compte', no: 'sans compte', unknown: 'à vérifier' }[status];
+    return h('td', {}, h('a', {
+      class: `tile ${{ yes: 'yes', no: 'dots', unknown: 'hatch' }[status]}`,
+      color: email.color, href, title: label, 'aria-label': `${platform.name}, ${email.address} : ${label}`,
+      onclick: () => { openedTile = href; },
+    },
+    status === 'yes' && [
+      h('b', {}, accounts[0]?.username || 'Oui'),
+      accounts.length > 1 && h('span', {}, `+${accounts.length - 1}`),
+    ]));
   }
 
   function viewTable() {
+    overviewHref = '#/tableau';
     const { emails, platforms } = Store.state;
     const total = Store.fullTally();
-    return h('section', { class: 'page wide' },
-      h('div', { class: 'page-head' },
-        h('div', {},
-          h('h1', { tabindex: '-1' }, 'Tableau'),
-          h('p', { class: 'hint' },
-            `${plural(total.accounts, 'compte')} sur ${plural(platforms.length, 'plateforme')}`,
-            total.unknown ? `, ${total.unknown} à vérifier` : ', tout est vérifié')),
-        h('div', { class: 'actions' },
-          h('a', { class: 'button', href: '#/ajouter-plateformes' }, 'Ajouter des plateformes'),
-          h('a', { class: 'button', href: '#/ajouter-adresses' }, 'Ajouter des adresses'))),
-      h('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Comptes par plateforme et par adresse' },
-        h('table', {},
-          h('thead', {}, h('tr', {},
-            h('th', { scope: 'col', class: 'corner' }, h('span', { class: 'visually-hidden' }, 'Plateforme')),
-            emails.map((e) => h('th', { scope: 'col' },
-              h('a', { class: 'col-head', color: e.color, href: emailHref(e.id), title: e.address },
-                h('span', { class: 'who' }, h('i', { class: 'dot' }), h('b', {}, emailName(e))),
-                h('small', {}, e.label ? e.address : `@${e.address.split('@')[1] ?? ''}`)))))),
-          h('tbody', {}, platforms.map((p) => h('tr', {},
-            h('th', { scope: 'row' }, h('a', { href: platformHref(p.id) }, p.name)),
-            emails.map((e) => tableCell(p, e))))))));
+    return {
+      name: 'Tableau',
+      head: pageHead({
+        title: 'Tableau',
+        hint: `${plural(total.accounts, 'compte')} sur ${plural(platforms.length, 'plateforme')}, ${total.unknown ? `${total.unknown} à vérifier` : 'tout est vérifié'}`,
+      }),
+      body: h('section', { class: 'panel table-panel' },
+        h('div', { class: 'table-wrap' },
+          h('table', { vars: { '--columns': String(emails.length) } },
+            h('thead', {}, h('tr', {},
+              h('th', { scope: 'col', class: 'corner' }, h('span', { class: 'visually-hidden' }, 'Plateforme')),
+              emails.map((e) => h('th', { scope: 'col' },
+                h('a', { class: 'column-name', href: emailHref(e.id), title: e.address },
+                  avatar(e),
+                  h('span', { class: 'person' }, h('b', {}, emailName(e)), h('span', {}, e.label ? e.address : `@${e.address.split('@')[1] ?? ''}`))))))),
+            platformGroups().map((group) => h('tbody', {},
+              h('tr', { class: 'table-group' }, h('th', { scope: 'rowgroup', colspan: emails.length + 1 },
+                h('span', {}, icon(categoryIcon(group.category)), group.category))),
+              group.platforms.map((p) => h('tr', {},
+                h('th', { scope: 'row' }, h('a', { class: 'home-name', href: platformHref(p.id) }, logo(p.name, p.id), h('span', {}, p.name))),
+                emails.map((e) => tile(p, e)))))))),
+        legend([['hatch', 'à vérifier'], ['dots', 'sans compte']])),
+    };
   }
 
-  // --- Liste + détail (par plateforme ou par adresse) ---
-
-  function sideItem(href, current, content, tally, color) {
-    return h('li', {},
-      h('a', { href, color, 'aria-current': current ? 'page' : undefined },
-        h('span', { class: 'side-name' }, content),
-        tally.unknown > 0 && h('span', { class: 'todo', title: `${tally.unknown} à vérifier` }, `${tally.unknown} ?`),
-        h('span', { class: 'count', title: plural(tally.accounts, 'compte') }, tally.accounts ? String(tally.accounts) : '')));
-  }
-
-  function sideList(kind, currentId) {
-    if (kind === 'plateformes') {
-      return h('ul', { class: 'side-list' }, Store.state.platforms.map((p) =>
-        sideItem(platformHref(p.id), p.id === currentId, p.name, Store.platformTally(p.id))));
-    }
-    return h('ul', { class: 'side-list' }, Store.state.emails.map((e) =>
-      sideItem(emailHref(e.id), e.id === currentId,
-        [h('i', { class: 'dot' }), h('span', { title: e.address }, emailName(e))], Store.emailTally(e.id), e.color)));
-  }
-
-  function splitView(kind, currentId, explicit, detail) {
-    const isPlatforms = kind === 'plateformes';
-    return h('div', { class: `split ${explicit ? 'on-detail' : 'on-list'}` },
-      h('aside', { 'aria-label': isPlatforms ? 'Mes plateformes' : 'Mes adresses' },
-        h('div', { id: 'side' }, sideList(kind, currentId)),
-        h('a', { class: 'button', href: isPlatforms ? '#/ajouter-plateformes' : '#/ajouter-adresses' },
-          isPlatforms ? 'Ajouter des plateformes' : 'Ajouter des adresses')),
-      h('section', { class: 'detail' },
-        h('a', { class: 'back', href: `#/${kind}` }, isPlatforms ? '← Plateformes' : '← Adresses'),
-        detail));
-  }
+  // --- Lignes modifiables ---
 
   // Une ligne = le lien entre une adresse et une plateforme.
-  function linkRow(platform, email, who, onChange) {
+  function linkRow(platform, email, who) {
     const entry = Store.link(platform.id, email.id);
-    const key = `${platform.id}/${email.id}`;
     const accounts = entry.accounts.length
       ? entry.accounts.map((a) => ({ ...a }))
       : [{ username: '', note: '' }];
@@ -340,11 +545,7 @@
 
     const row = h('li', { class: 'row', 'data-status': status, 'data-email': email.id, color: email.color });
     const accountBox = h('div', { class: 'accounts' });
-
-    function commit() {
-      Store.setLink(platform.id, email.id, status, accounts);
-      onChange();
-    }
+    const commit = () => Store.setLink(platform.id, email.id, status, accounts);
 
     function setStatus(value) {
       status = value;
@@ -356,65 +557,60 @@
       h('legend', { class: 'visually-hidden' }, `Compte ${platform.name} avec ${email.address}`),
       [['yes', 'Oui'], ['no', 'Non'], ['unknown', '?']].map(([value, label]) => h('label', { title: value === 'unknown' ? 'À vérifier' : undefined },
         h('input', {
-          type: 'radio', name: key, value, checked: status === value,
+          type: 'radio', name: `${platform.id}/${email.id}`, value, checked: status === value,
           'aria-label': value === 'unknown' ? 'À vérifier' : undefined,
           onchange: () => { setStatus(value); commit(); },
         }),
         h('span', {}, label))));
 
-    function renderAccounts() {
-      accountBox.replaceChildren(
-        ...accounts.map((account, index) => h('div', { class: 'account' },
-          h('input', {
-            type: 'text', class: 'username mono', value: account.username, placeholder: 'Pseudo',
-            'aria-label': `Pseudo ${platform.name} pour ${email.address}`,
-            autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 200,
-            oninput: (event) => {
-              account.username = event.target.value;
-              if (account.username.trim() && status !== 'yes') setStatus('yes');
-              commit();
-            },
-            // Entrée passe au pseudo suivant, pour remplir la liste d'une traite.
-            onkeydown: (event) => {
-              if (event.key !== 'Enter' || event.isComposing) return;
-              const fields = [...row.parentElement.querySelectorAll('.username')].filter((f) => f.offsetParent);
-              fields[fields.indexOf(event.target) + 1]?.focus();
-            },
-          }),
-          h('input', {
-            type: 'text', class: 'note', value: account.note, placeholder: 'Note',
-            'aria-label': `Note sur le compte ${platform.name} de ${email.address}`,
-            autocomplete: 'off', maxlength: 500,
-            oninput: (event) => { account.note = event.target.value; commit(); },
-          }),
-          accounts.length > 1 && h('button', {
-            type: 'button', class: 'icon', title: 'Retirer ce compte', 'aria-label': `Retirer le compte ${account.username || 'sans pseudo'}`,
-            onclick: () => {
-              accounts.splice(index, 1);
-              renderAccounts();
-              commit();
-              accountBox.querySelector('.username').focus();
-            },
-          }, '×'))),
-        h('button', {
-          type: 'button', class: 'link more',
-          onclick: () => {
-            accounts.push({ username: '', note: '' });
-            renderAccounts();
-            [...accountBox.querySelectorAll('.username')].at(-1).focus();
+    function accountLine(account, index) {
+      const isLast = index === accounts.length - 1;
+      return h('div', { class: 'account' },
+        h('input', {
+          type: 'text', class: 'username mono', value: account.username, placeholder: 'Pseudo',
+          'aria-label': `Pseudo ${platform.name} pour ${email.address}`,
+          autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 200,
+          oninput: (event) => {
+            account.username = event.target.value;
+            if (account.username.trim() && status !== 'yes') setStatus('yes');
+            commit();
           },
-        }, 'Ajouter un autre compte'));
+          // Entrée passe au pseudo suivant, pour remplir la liste d'une traite.
+          onkeydown: (event) => {
+            if (event.key !== 'Enter' || event.isComposing) return;
+            const fields = [...main.querySelectorAll('.username')].filter((f) => f.offsetParent);
+            fields[fields.indexOf(event.target) + 1]?.focus();
+          },
+        }),
+        h('input', {
+          type: 'text', class: 'note', value: account.note, placeholder: 'Note',
+          'aria-label': `Note sur le compte ${platform.name} de ${email.address}`,
+          autocomplete: 'off', maxlength: 500,
+          oninput: (event) => { account.note = event.target.value; commit(); },
+        }),
+        accounts.length > 1 && iconButton('close', `Retirer le compte ${account.username || 'sans pseudo'}`, () => {
+          accounts.splice(index, 1);
+          renderAccounts();
+          commit();
+          accountBox.querySelector('.username').focus();
+        }),
+        isLast && iconButton('plus', `Ajouter un autre compte ${platform.name} avec ${email.address}`, () => {
+          accounts.push({ username: '', note: '' });
+          renderAccounts();
+          [...accountBox.querySelectorAll('.username')].at(-1).focus();
+        }));
+    }
+    function renderAccounts() {
+      accountBox.replaceChildren(...accounts.map(accountLine));
     }
     renderAccounts();
 
-    row.append(who, radios, accountBox, h('p', { class: 'none' }, 'Pas de compte'));
+    row.append(who, radios, accountBox);
     return row;
   }
 
-  function editPanel(summary, buildForm) {
-    const panel = h('details', { class: 'edit' }, h('summary', { class: 'button' }, summary));
-    panel.append(buildForm());
-    return panel;
+  function editPanel(form) {
+    return h('details', { class: 'edit' }, h('summary', { class: 'button' }, 'Modifier'), form);
   }
 
   function remainingButton(pairs) {
@@ -429,59 +625,73 @@
     return button;
   }
 
-  function viewPlatform(platform, explicit) {
-    const { emails, platforms } = Store.state;
+  // --- Page d'une plateforme ---
+
+  function viewPlatform(platform) {
+    const { emails } = Store.state;
+    const ordered = orderedPlatforms();
+    const next = ordered[ordered.indexOf(platform) + 1];
     const remaining = remainingButton(emails.map((e) => [platform.id, e.id]));
-    const summary = h('p', { class: 'hint' });
-
-    function refresh(first) {
+    const overview = h('section', { class: 'card lilac' });
+    const backLabel = overviewHref === '#/tableau' ? 'Retour au tableau' : 'Retour à tous mes comptes';
+    refreshPage = () => {
       const tally = Store.platformTally(platform.id);
-      summary.textContent = tally.accounts ? plural(tally.accounts, 'compte') : 'Aucun compte noté';
+      overview.replaceChildren(meter(tally));
       remaining.refresh(tally.unknown);
-      if (!first) $('side').replaceChildren(sideList('plateformes', platform.id));
-    }
-    refresh(true);
+    };
+    refreshPage();
 
-    const next = platforms[platforms.indexOf(platform) + 1];
-    return splitView('plateformes', platform.id, explicit, [
-      h('div', { class: 'page-head' },
-        h('div', {}, h('h1', { tabindex: '-1' }, platform.name), summary),
-        h('div', { class: 'actions' },
-          editPanel('Renommer', () => {
-            const name = h('input', { type: 'text', value: platform.name, required: true, maxlength: 200, 'aria-label': 'Nom de la plateforme' });
-            return h('form', {
-              class: 'panel',
-              onsubmit: (event) => {
-                event.preventDefault();
-                const value = name.value.trim();
-                const twin = Store.findPlatform(value);
-                if (!value) return;
-                if (twin && twin !== platform) {
-                  showToast(`${twin.name} est déjà dans ta liste.`);
-                  return;
-                }
-                Store.renamePlatform(platform.id, value);
-                render();
-              },
-            }, name, h('button', { class: 'button primary' }, 'Enregistrer'));
-          }),
-          h('button', {
-            type: 'button', class: 'button danger',
-            onclick: () => withUndo(`${platform.name} supprimé`, () => Store.removePlatform(platform.id), '#/plateformes'),
-          }, 'Supprimer'))),
-      h('ul', { class: 'rows' }, emails.map((e) => linkRow(platform, e,
-        h('div', { class: 'row-who' },
-          h('i', { class: 'dot' }),
-          h('a', { href: emailHref(e.id), title: e.address },
-            e.label && h('b', {}, e.label),
-            h('span', { class: 'mono' }, e.address)),
-          h('button', { type: 'button', class: 'link copy', 'aria-label': `Copier ${e.address}`, onclick: () => copy(e.address) }, 'Copier')),
-        refresh))),
-      h('div', { class: 'actions spread' },
-        remaining,
-        next && h('a', { class: 'button primary', href: platformHref(next.id) }, `Suivante : ${next.name}`)),
-      sheetImport(platform),
-    ]);
+    return {
+      name: platform.name,
+      head: pageHead({
+        before: [h('a', { class: 'icon-button back', href: overviewHref, title: backLabel, 'aria-label': backLabel }, icon('back')), logo(platform.name, platform.id)],
+        title: platform.name,
+        hint: categoryOf(platform),
+        actions: editPanel(platformForm(platform)),
+      }),
+      body: [
+        overview,
+        h('section', { class: 'panel' },
+          h('ul', { class: 'rows' }, emails.map((e) => linkRow(platform, e,
+            h('div', { class: 'row-who' },
+              avatar(e),
+              h('a', { href: emailHref(e.id), title: e.address }, h('b', {}, emailName(e)), h('span', {}, e.address)),
+              iconButton('copy', `Copier ${e.address}`, () => copy(e.address)))))),
+          h('div', { class: 'actions spread' },
+            remaining,
+            next && h('a', { class: 'button primary', href: platformHref(next.id) }, `Suivante : ${next.name}`)),
+          sheetImport(platform)),
+      ],
+    };
+  }
+
+  function platformForm(platform) {
+    const name = h('input', { type: 'text', id: 'edit-name', value: platform.name, required: true, maxlength: 200 });
+    const category = h('select', { id: 'edit-category' },
+      CATEGORIES.map((c) => h('option', { value: c, selected: c === categoryOf(platform) }, c)));
+    return h('form', {
+      class: 'popover stack',
+      onsubmit: (event) => {
+        event.preventDefault();
+        const value = name.value.trim();
+        const twin = Store.findPlatform(value);
+        if (!value) return;
+        if (twin && twin !== platform) {
+          showToast(`${twin.name} est déjà dans ta liste.`);
+          return;
+        }
+        Store.updatePlatform(platform.id, { name: value, category: category.value });
+        render();
+      },
+    },
+    h('label', { for: 'edit-name' }, 'Nom'), name,
+    h('label', { for: 'edit-category' }, 'Catégorie'), category,
+    h('div', { class: 'actions spread' },
+      h('button', { class: 'button primary' }, 'Enregistrer'),
+      h('button', {
+        type: 'button', class: 'button danger',
+        onclick: () => withUndo(`${platform.name} supprimé`, () => Store.removePlatform(platform.id), '#/'),
+      }, 'Supprimer')));
   }
 
   function sheetImport(platform) {
@@ -490,7 +700,7 @@
     area.addEventListener('input', () => {
       const { rows, error } = Store.parseSheet(area.value);
       if (error === 'headers') {
-        result.replaceChildren(h('p', { class: 'hint' }, "Je ne trouve pas de colonne « mail ». Copie aussi la ligne des titres."));
+        result.replaceChildren(h('p', { class: 'hint' }, 'Je ne trouve pas de colonne « mail ». Copie aussi la ligne des titres.'));
         return;
       }
       if (!rows.length) {
@@ -504,7 +714,7 @@
           h('small', {}, Store.findAddress(r.address) ? r.note : 'nouvelle adresse')))),
         h('button', {
           type: 'button', class: 'button primary',
-          onclick: () => withUndo(`${plural(rows.length, 'ligne importée', 'lignes importées')}`, () => Store.importSheet(platform.id, rows), location.hash),
+          onclick: () => withUndo(plural(rows.length, 'ligne importée', 'lignes importées'), () => Store.importSheet(platform.id, rows), location.hash),
         }, `Importer ${plural(rows.length, 'ligne')} dans ${platform.name}`));
     });
     return h('details', { class: 'sheet' },
@@ -516,37 +726,39 @@
         result));
   }
 
-  function viewEmail(email, explicit) {
-    const { platforms } = Store.state;
-    const remaining = remainingButton(platforms.map((p) => [p.id, email.id]));
-    const summary = h('p', { class: 'hint' });
+  // --- Page d'une adresse ---
 
-    function refresh(first) {
+  function viewEmail(email) {
+    const remaining = remainingButton(Store.state.platforms.map((p) => [p.id, email.id]));
+    const overview = h('section', { class: 'card own', color: email.color });
+    refreshPage = () => {
       const tally = Store.emailTally(email.id);
-      summary.textContent = tally.accounts ? plural(tally.accounts, 'compte') : 'Aucun compte noté';
+      overview.replaceChildren(meter(tally));
       remaining.refresh(tally.unknown);
-      if (!first) $('side').replaceChildren(sideList('adresses', email.id));
-    }
-    refresh(true);
+    };
+    refreshPage();
 
-    return splitView('adresses', email.id, explicit, [
-      h('div', { class: 'page-head', color: email.color },
-        h('div', {},
-          h('h1', { tabindex: '-1', class: 'address' }, h('i', { class: 'dot' }), email.label || email.address),
-          email.label && h('p', { class: 'mono' }, email.address),
-          summary),
-        h('div', { class: 'actions' },
-          h('button', { type: 'button', class: 'button', onclick: () => copy(email.address) }, 'Copier'),
-          editPanel('Modifier', () => emailForm(email)),
-          h('button', {
-            type: 'button', class: 'button danger',
-            onclick: () => withUndo(`${email.address} supprimée`, () => Store.removeEmail(email.id), '#/adresses'),
-          }, 'Supprimer'))),
-      h('ul', { class: 'rows' }, platforms.map((p) => linkRow(p, email,
-        h('div', { class: 'row-who' }, h('a', { href: platformHref(p.id) }, h('b', {}, p.name))),
-        refresh))),
-      h('div', { class: 'actions' }, remaining),
-    ]);
+    return {
+      name: emailName(email),
+      head: pageHead({
+        before: avatar(email),
+        title: emailName(email),
+        hint: email.address,
+        actions: [
+          h('button', { type: 'button', class: 'button', onclick: () => copy(email.address) }, "Copier l'adresse"),
+          editPanel(emailForm(email)),
+        ],
+      }),
+      body: [
+        overview,
+        h('section', { class: 'panel' },
+          platformGroups().map((group) => h('section', { class: 'group' },
+            h('h3', {}, icon(categoryIcon(group.category)), group.category),
+            h('ul', { class: 'rows' }, group.platforms.map((p) => linkRow(p, email,
+              h('div', { class: 'row-who' }, logo(p.name, p.id), h('a', { href: platformHref(p.id) }, h('b', {}, p.name)))))))),
+          h('div', { class: 'actions' }, remaining)),
+      ],
+    };
   }
 
   function emailForm(email) {
@@ -558,7 +770,7 @@
         type: 'radio', name: 'color', value: String(c), checked: c === email.color, color: c, 'aria-label': `Couleur ${c + 1}`,
       })));
     return h('form', {
-      class: 'panel stack',
+      class: 'popover stack',
       onsubmit: (event) => {
         event.preventDefault();
         const twin = Store.findAddress(address.value);
@@ -577,23 +789,33 @@
     h('label', { for: 'edit-address' }, 'Adresse'), address,
     h('label', { for: 'edit-label' }, 'Nom court'), label,
     swatches,
-    h('button', { class: 'button primary' }, 'Enregistrer'));
+    h('div', { class: 'actions spread' },
+      h('button', { class: 'button primary' }, 'Enregistrer'),
+      h('button', {
+        type: 'button', class: 'button danger',
+        onclick: () => withUndo(`${email.address} supprimée`, () => Store.removeEmail(email.id), '#/'),
+      }, 'Supprimer')));
   }
 
   // --- Recherche ---
 
   function viewSearch(query) {
     const results = Store.search(query);
-    return h('section', { class: 'page' },
-      h('h1', {}, results.length ? plural(results.length, 'compte trouvé', 'comptes trouvés') : 'Aucun compte trouvé'),
-      results.length
+    return {
+      name: 'Recherche',
+      head: pageHead({
+        title: results.length ? plural(results.length, 'compte trouvé', 'comptes trouvés') : 'Aucun compte trouvé',
+        hint: `pour « ${query} »`,
+      }),
+      body: h('section', { class: 'panel' }, results.length
         ? h('ul', { class: 'results' }, results.map(({ platform, email, account }) => h('li', {},
-          h('a', { href: platformHref(platform.id, email.id), color: email.color },
-            h('b', {}, platform.name),
-            h('span', { class: 'mono' }, account.username || '(pas de pseudo noté)'),
-            h('span', { class: 'who' }, h('i', { class: 'dot' }), h('span', { class: 'mono' }, email.address)),
-            account.note && h('small', {}, account.note)))))
-        : h('p', { class: 'lead' }, `Rien ne correspond à « ${query} » parmi les comptes que tu as notés. Il est peut-être encore marqué « ? ».`));
+          h('a', { href: platformHref(platform.id, email.id) },
+            logo(platform.name, platform.id),
+            h('span', {}, h('b', {}, platform.name), account.note && h('small', {}, account.note)),
+            h('span', { class: 'cell', color: email.color }, h('b', {}, account.username || 'Oui'), h('span', {}, emailName(email))),
+            h('span', { class: 'result-address' }, email.address)))))
+        : h('p', { class: 'lead' }, 'Rien ne correspond parmi les comptes que tu as notés. Il est peut-être encore marqué « ? ».')),
+    };
   }
 
   // --- Sauvegarde ---
@@ -603,8 +825,7 @@
     const when = lastBackup && new Date(lastBackup).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
     let status = "Tu n'as pas encore fait de sauvegarde.";
     if (when) status = `Dernière sauvegarde : ${when}. ${changedSinceBackup ? 'Tu as fait des modifications depuis.' : 'Elle est à jour.'}`;
-    return h('section', { class: 'page narrow' },
-      h('h1', { tabindex: '-1' }, 'Sauvegarde'),
+    const body = h('section', { class: 'panel narrow' },
       h('p', { class: 'lead' }, "Tes données sont enregistrées dans ce navigateur, sur cet appareil, et nulle part ailleurs. Si tu vides les données du navigateur, elles disparaissent : garde un fichier de côté."),
       h('p', {}, emails.length ? status : "Il n'y a encore rien à sauvegarder."),
       h('div', { class: 'actions' },
@@ -614,8 +835,56 @@
       emails.length > 0 && h('div', { class: 'danger-zone' },
         h('button', {
           type: 'button', class: 'button danger',
-          onclick: () => withUndo('Tout est effacé', Store.clear, '#/tableau'),
+          onclick: () => withUndo('Tout est effacé', Store.clear, '#/'),
         }, 'Tout effacer')));
+    return { name: 'Sauvegarde', head: pageHead({ title: 'Sauvegarde' }), body };
+  }
+
+  // --- Menu et colonne des adresses ---
+
+  function emailItem(email, current) {
+    const { accounts } = Store.emailTally(email.id);
+    return h('li', {},
+      h('a', { href: emailHref(email.id), title: email.address, 'aria-current': current ? 'page' : undefined },
+        avatar(email),
+        h('span', { class: 'person' }, h('b', {}, emailName(email)), h('span', {}, email.address)),
+        h('span', { class: 'pill', title: plural(accounts, 'compte') }, String(accounts))));
+  }
+
+  // Les plateformes où tu as le plus de comptes.
+  function topPlatforms() {
+    const ranked = orderedPlatforms()
+      .map((platform) => ({ platform, accounts: Store.platformTally(platform.id).accounts }))
+      .filter((entry) => entry.accounts > 0)
+      .sort((a, b) => b.accounts - a.accounts)
+      .slice(0, 5);
+    return ranked.map(({ platform, accounts }) => h('li', {},
+      h('a', { href: platformHref(platform.id) },
+        logo(platform.name, platform.id),
+        h('span', { class: 'rank' }, h('b', {}, platform.name), h('span', {}, String(accounts)),
+          h('i', { vars: { '--size': `${(accounts / ranked[0].accounts) * 100}%` } })))));
+  }
+
+  function renderSide() {
+    const { emails, platforms, changedSinceBackup } = Store.state;
+    const { view, id } = route();
+    const searching = Boolean(searchBox.value.trim());
+    const setup = !emails.length || !platforms.length;
+    document.body.classList.toggle('setup', setup);
+    // Le tableau a déjà une colonne par adresse : il prend toute la largeur.
+    document.body.classList.toggle('wide', !setup && view === 'tableau');
+    $('data-link').classList.toggle('needs-backup', emails.length > 0 && changedSinceBackup);
+
+    const views = ['tableau', 'donnees', 'adresses', 'ajouter-adresses', 'ajouter-plateformes'];
+    for (const anchor of document.querySelectorAll('.rail [data-view]')) {
+      const current = anchor.dataset.view === (views.includes(view) ? view : '');
+      if (current && !searching) anchor.setAttribute('aria-current', 'page');
+      else anchor.removeAttribute('aria-current');
+    }
+    $('side-emails').replaceChildren(...emails.map((e) => emailItem(e, !searching && view === 'adresses' && id === e.id)));
+    const top = topPlatforms();
+    $('side-top').replaceChildren(...top);
+    $('side-top-box').hidden = !top.length;
   }
 
   // --- Navigation ---
@@ -629,76 +898,75 @@
 
   function currentView({ view, id }) {
     const { emails, platforms } = Store.state;
-    if (view === 'donnees') return ['donnees', 'Sauvegarde', viewData()];
-    if (!emails.length) return ['', 'Bienvenue', viewAddEmails(true)];
-    if (view === 'ajouter-adresses') return ['adresses', 'Ajouter des adresses', viewAddEmails(false)];
-    if (!platforms.length) return ['', 'Choisir les plateformes', viewAddPlatforms(true)];
-    if (view === 'ajouter-plateformes') return ['plateformes', 'Ajouter des plateformes', viewAddPlatforms(false)];
-    if (view === 'plateformes') {
-      const found = Store.platform(id);
-      const shown = found ?? platforms[0];
-      return ['plateformes', found ? found.name : 'Plateformes', viewPlatform(shown, Boolean(found))];
-    }
-    if (view === 'adresses') {
-      const found = Store.email(id);
-      const shown = found ?? emails[0];
-      return ['adresses', found ? found.address : 'Adresses', viewEmail(shown, Boolean(found))];
-    }
-    return ['tableau', 'Tableau', viewTable()];
-  }
-
-  function refreshBackupBadge() {
-    $('data-link').classList.toggle('needs-backup', Store.state.emails.length > 0 && Store.state.changedSinceBackup);
+    if (view === 'donnees') return viewData();
+    if (!emails.length) return viewAddEmails(true);
+    if (view === 'ajouter-adresses') return viewAddEmails(false);
+    if (!platforms.length) return viewAddPlatforms(true);
+    if (view === 'ajouter-plateformes') return viewAddPlatforms(false);
+    const platform = view === 'plateformes' && Store.platform(id);
+    if (platform) return viewPlatform(platform);
+    const email = view === 'adresses' && Store.email(id);
+    if (email) return viewEmail(email);
+    if (view === 'tableau') return viewTable();
+    return viewHome();
   }
 
   function render() {
+    refreshPage = () => {};
     const query = searchBox.value.trim();
-    const [tab, title, content] = query ? ['', 'Recherche', viewSearch(query)] : currentView(route());
-    const ready = Store.state.emails.length > 0 && Store.state.platforms.length > 0;
-    $('tabs').hidden = !ready;
-    searchBox.hidden = !ready;
-    for (const anchor of document.querySelectorAll('[data-tab]')) {
-      if (anchor.dataset.tab === tab) anchor.setAttribute('aria-current', 'page');
-      else anchor.removeAttribute('aria-current');
-    }
-    refreshBackupBadge();
-    document.title = `${title} · cpts`;
-    main.replaceChildren(content);
+    const { name, head, body } = query ? viewSearch(query) : currentView(route());
+    document.title = `${name} · cpts`;
+    $('head').replaceChildren(head);
+    main.replaceChildren(...[body].flat());
+    renderSide();
   }
 
   function onNavigate() {
     searchBox.value = '';
     render();
+    $('side-emails').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     window.scrollTo(0, 0);
-    const { extra } = route();
+    const { view, extra } = route();
     const row = extra && [...main.querySelectorAll('.row')].find((r) => r.dataset.email === extra);
+    const opened = view === 'tableau' && [...main.querySelectorAll('.tile')].find((t) => t.getAttribute('href') === openedTile);
     if (row) {
       row.classList.add('target');
       row.scrollIntoView({ block: 'center' });
       const field = row.querySelector('.username');
       (field.offsetParent ? field : row.querySelector('input:checked')).focus({ preventScroll: true });
+    } else if (opened) {
+      openedTile = '';
+      opened.scrollIntoView({ block: 'center', inline: 'center' });
+      opened.focus({ preventScroll: true });
     } else {
-      main.querySelector('h1')?.focus({ preventScroll: true });
-      // Dans la liste de gauche, garder l'élément courant visible.
-      main.querySelector('#side [aria-current]')?.scrollIntoView({ block: 'nearest' });
+      $('head').querySelector('h1').focus({ preventScroll: true });
     }
   }
 
   window.addEventListener('hashchange', onNavigate);
   searchBox.addEventListener('input', render);
-  // Cliquer sur le lien de la page déjà affichée ne change pas l'URL : on quitte quand même la recherche.
   document.addEventListener('click', (event) => {
+    // Cliquer sur le lien de la page déjà affichée ne change pas l'URL : on quitte quand même la recherche.
     const anchor = event.target.closest('a[href^="#"]');
-    if (anchor && anchor.getAttribute('href') === location.hash && searchBox.value) onNavigate();
+    if (anchor && anchor.getAttribute('href') === (location.hash || '#/') && searchBox.value) onNavigate();
+    for (const panel of document.querySelectorAll('.edit[open]')) {
+      if (!panel.contains(event.target)) panel.open = false;
+    }
   });
   document.addEventListener('keydown', (event) => {
-    const typing = event.target.closest('input, textarea');
-    if (event.key === '/' && !typing && !searchBox.hidden) {
+    const typing = event.target.closest('input, textarea, select');
+    if (event.key === '/' && !typing && !document.body.classList.contains('setup')) {
       event.preventDefault();
       searchBox.focus();
     } else if (event.key === 'Escape' && event.target === searchBox) {
       searchBox.value = '';
       render();
+    } else if (event.key === 'Escape') {
+      const panel = event.target.closest('.edit[open]');
+      if (panel) {
+        panel.open = false;
+        panel.querySelector('summary').focus();
+      }
     }
   });
   // Le site est ouvert dans un autre onglet : reprendre ses modifications.
@@ -711,7 +979,8 @@
   Store.onSave((ok) => {
     // « Annuler » remet l'état d'avant : il ne doit pas survivre à une modification plus récente.
     hideToast();
-    refreshBackupBadge();
+    refreshPage();
+    renderSide();
     if (!ok) showToast("Le navigateur refuse d'enregistrer. Télécharge une sauvegarde avant de fermer la page.");
   });
 
