@@ -5,10 +5,12 @@
 // {
 //   emails:    [{ id, address, label, color }],
 //   platforms: [{ id, name, category }],  (category vide : celle du catalogue)
-//   links:     { [platformId]: { [emailId]: { status, accounts: [{ username, note }] } } },
+//   links:     { [platformId]: { [emailId]: { status, accounts: [{ username, note, secret }] } } },
+//   vault:     { salt, iterations, key } ou null,
 //   lastBackup, changedSinceBackup
 // }
 //
+// secret est le mot de passe du compte, chiffré par vault.js (vide s'il n'y en a pas).
 // status vaut 'yes' (compte), 'no' (pas de compte) ou 'unknown' (à vérifier).
 
 const Store = (() => {
@@ -26,17 +28,27 @@ const Store = (() => {
       emails: [],
       platforms: [],
       links: Object.create(null),
+      vault: null,
       lastBackup: null,
       changedSinceBackup: false,
     };
   }
 
   const text = (value, max = 200) => (typeof value === 'string' ? value.slice(0, max) : '');
+  const sealed = (value) => (typeof value === 'string' && /^[A-Za-z0-9+/]{40,8000}={0,2}$/.test(value) ? value : '');
+  const isFilled = (account) => Boolean(account.username || account.note || account.secret);
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
   function slug(name) {
     const ascii = name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     return ascii.replace(/\+/g, ' plus').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  }
+
+  function cleanVault(raw) {
+    const salt = typeof raw?.salt === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(raw.salt) ? raw.salt : '';
+    const key = sealed(raw?.key);
+    const iterations = Number.isInteger(raw?.iterations) && raw.iterations >= 100000 && raw.iterations <= 10000000 ? raw.iterations : 0;
+    return salt && key && iterations ? { salt, iterations, key } : null;
   }
 
   // Reconstruit un état propre à partir de n'importe quel JSON (stockage ou fichier importé).
@@ -45,6 +57,7 @@ const Store = (() => {
       throw new Error('format');
     }
     const clean = empty();
+    clean.vault = cleanVault(raw.vault);
     const emailIds = new Set();
     for (const email of raw.emails) {
       const id = text(email?.id, 60);
@@ -71,8 +84,9 @@ const Store = (() => {
         const link = Object.hasOwn(source, emailId) ? source[emailId] : null;
         if (!link || !STATUSES.includes(link.status)) continue;
         const accounts = (Array.isArray(link.accounts) ? link.accounts : [])
-          .map((a) => ({ username: text(a?.username), note: text(a?.note, 500) }))
-          .filter((a) => a.username || a.note);
+          // Sans coffre, un mot de passe chiffré est illisible pour toujours.
+          .map((a) => ({ username: text(a?.username), note: text(a?.note, 500), secret: clean.vault ? sealed(a?.secret) : '' }))
+          .filter(isFilled);
         row[emailId] = { status: link.status, accounts };
       }
       clean.links[platformId] = row;
@@ -134,7 +148,7 @@ const Store = (() => {
   // Un « oui » sans pseudo renseigné compte quand même pour un compte.
   function countAccounts(entry) {
     if (entry.status !== 'yes') return 0;
-    return Math.max(1, entry.accounts.filter((a) => a.username || a.note).length);
+    return Math.max(1, entry.accounts.filter(isFilled).length);
   }
 
   function tally(pairs) {
@@ -153,20 +167,19 @@ const Store = (() => {
 
   const fold = (value) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+  // Un résultat par compte, et un par case à vérifier ou sans compte.
   // Tous les mots doivent se retrouver dans la plateforme, l'adresse, le pseudo ou la note.
   function search(query) {
     const words = fold(query).split(/\s+/).filter(Boolean);
     const results = [];
-    if (!words.length) return results;
     for (const p of state.platforms) {
       for (const e of state.emails) {
-        const entry = link(p.id, e.id);
-        if (entry.status !== 'yes') continue;
-        const accounts = entry.accounts.length ? entry.accounts : [{ username: '', note: '' }];
-        for (const account of accounts) {
+        const { status, accounts } = link(p.id, e.id);
+        const found = status === 'yes' && accounts.length ? accounts : [{ username: '', note: '', secret: '' }];
+        for (const [index, account] of found.entries()) {
           const haystack = fold([p.name, e.address, e.label, account.username, account.note].join('\n'));
           if (words.every((word) => haystack.includes(word))) {
-            results.push({ platform: p, email: e, account });
+            results.push({ platform: p, email: e, status, account, index });
           }
         }
       }
@@ -247,9 +260,31 @@ const Store = (() => {
     state.links[platformId][emailId] = {
       status,
       accounts: accounts
-        .map((a) => ({ username: a.username.trim(), note: a.note.trim() }))
-        .filter((a) => a.username || a.note),
+        .map((a) => ({ username: a.username.trim(), note: a.note.trim(), secret: a.secret }))
+        .filter(isFilled),
     };
+    changed();
+  }
+
+  // Un compte vidé garde sa place : les autres ne doivent pas changer de numéro pendant la saisie.
+  function setSecret(platformId, emailId, index, secret) {
+    const accounts = link(platformId, emailId).accounts.map((a) => ({ ...a }));
+    accounts[index] = { username: '', note: '', ...accounts[index], secret };
+    state.links[platformId] ??= Object.create(null);
+    state.links[platformId][emailId] = { status: 'yes', accounts };
+    changed();
+  }
+
+  function setVault(vault) {
+    state.vault = vault;
+    changed();
+  }
+
+  function removeVault() {
+    state.vault = null;
+    for (const entry of Object.values(state.links).flatMap((row) => Object.values(row))) {
+      entry.accounts = entry.accounts.map((a) => ({ ...a, secret: '' })).filter(isFilled);
+    }
     changed();
   }
 
@@ -306,7 +341,7 @@ const Store = (() => {
       const entry = link(platformId, target.id);
       const accounts = [...entry.accounts];
       const isNew = !accounts.some((a) => fold(a.username) === fold(row.username));
-      if ((row.username || row.note) && isNew) accounts.push({ username: row.username, note: row.note });
+      if ((row.username || row.note) && isNew) accounts.push({ username: row.username, note: row.note, secret: '' });
       // Une ligne vide ou à 0 ne doit pas effacer un compte déjà noté.
       const status = entry.status === 'yes' || row.status === 'unknown' ? entry.status : row.status;
       state.links[platformId] ??= Object.create(null);
@@ -349,7 +384,7 @@ const Store = (() => {
     platformTally, emailTally, fullTally, search,
     extractEmails, addEmails, updateEmail, removeEmail,
     addPlatforms, updatePlatform, removePlatform,
-    setLink, markRemainingAsNo, parseSheet, importSheet,
+    setLink, setSecret, setVault, removeVault, markRemainingAsNo, parseSheet, importSheet,
     exportJson, importJson, clear, snapshot, restore,
   };
 })();

@@ -9,6 +9,7 @@
   <meta name="description" content="Garde la trace de tes comptes : quelle adresse mail, sur quelle plateforme, avec quel pseudo.">
   <title>cpts</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23352b38'/%3E%3Ccircle cx='10' cy='11' r='4' fill='%23c9c6f5'/%3E%3Ccircle cx='22' cy='11' r='4' fill='%23b9ddf6'/%3E%3Ccircle cx='10' cy='22' r='4' fill='%23efc3ea'/%3E%3Ccircle cx='22' cy='22' r='3' fill='none' stroke='%23a79fae' stroke-width='2'/%3E%3C/svg%3E">
+  <script src="display.js"></script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,18 +19,22 @@
     </a>
     <a href="#/" data-view=""><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg><span>Accueil</span></a>
     <a href="#/tableau" data-view="tableau"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5v-11A1.5 1.5 0 0 1 5.5 5zM4 9.7h16M4 14.4h16M10 5v14"/></svg><span>Tableau</span></a>
+    <a href="#/mots-de-passe" data-view="mots-de-passe"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M6.5 11h11A1.5 1.5 0 0 1 19 12.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-6A1.5 1.5 0 0 1 6.5 11zM12 14.5v2"/></svg><span>Mots de passe</span></a>
     <a href="#/ajouter-plateformes" data-view="ajouter-plateformes"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM16.5 13.5v6M13.5 16.5h6"/></svg><span>Ajouter des plateformes</span></a>
     <a href="#/ajouter-adresses" data-view="ajouter-adresses"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12V7a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 7v10A1.5 1.5 0 0 0 5 18.5h8M4 7l8 6 8-6M18.5 15.5v6M15.5 18.5h6"/></svg><span>Ajouter des adresses</span></a>
+    <a class="rail-end" href="#/accessibilite" data-view="accessibilite"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1.8 1.8 0 1 0 0 3.6A1.8 1.8 0 0 0 12 3zM4.5 8.5L10 10v4l-2 6.5M19.5 8.5L14 10v4l2 6.5M10 10h4M10 14h4"/></svg><span>Accessibilité</span></a>
     <a class="rail-end" href="#/donnees" data-view="donnees" id="data-link"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M8 10.5l4 4 4-4M4.5 16v2.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V16"/></svg><span>Sauvegarde</span></a>
   </nav>
   <main>
     <div class="topbar">
       <div id="head"></div>
-      <label class="search">
+      <div class="search">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM16 16l4 4"/></svg>
-        <span class="visually-hidden">Chercher dans mes comptes</span>
+        <label class="visually-hidden" for="search">Chercher dans mes comptes</label>
         <input id="search" type="search" placeholder="Pseudo, adresse, site" autocomplete="off" spellcheck="false">
-      </label>
+        <a class="icon-button" id="filter-link" href="#/recherche" data-view="recherche" title="Filtrer et trier" aria-label="Filtrer et trier mes comptes"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h8M17 8h3M4 16h3M12 16h8M12 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M7 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"/></svg></a>
+      </div>
+      <button class="icon-button" id="secret-toggle" type="button" title="Mode secret" aria-label="Mode secret"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/><path class="slash" d="M5 19L19 5"/></svg></button>
     </div>
     <div id="content"></div>
   </main>
@@ -43,12 +48,15 @@
       <ul class="ranking" id="side-top"></ul>
     </section>
   </aside>
+  <dialog id="vault-dialog" aria-labelledby="vault-title"></dialog>
   <div class="toast" id="toast" role="status" hidden></div>
   <noscript>Ce site a besoin de JavaScript pour fonctionner.</noscript>
 
   <script src="catalogue.js"></script>
   <script src="logos.js"></script>
   <script src="store.js"></script>
+  <script src="secret.js"></script>
+  <script src="vault.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

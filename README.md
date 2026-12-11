@@ -24,9 +24,18 @@ Puis ouvrir <http://localhost:4173>. Les données saisies en local ne suivent pa
 | `logos.js` | Logos des plateformes, issus de [Simple Icons](https://simpleicons.org) (CC0). Sans logo, le site affiche les initiales |
 | `store.js` | Données : lecture, enregistrement, recherche, import et export |
 | `app.js` | Affichage et navigation |
+| `display.js` | Réglages d'accessibilité et du mode secret |
+| `secret.js` | Mode secret : raccourcit les adresses et les pseudos affichés |
+| `vault.js` | Coffre des mots de passe : chiffrement et ouverture |
 | `style.css` | Apparence |
 | `fonts/` | Police [Urbanist](https://github.com/coreyhu/Urbanist), licence OFL |
 
+## Mots de passe
+
+Les mots de passe sont chiffrés dans le navigateur avec Web Crypto : AES-GCM 256 bits, et une clé tirée du mot de passe principal avec PBKDF2-SHA-256 (1 000 000 d'itérations). Le mot de passe principal n'est enregistré nulle part : s'il est oublié, les mots de passe sont perdus.
+
+Le chiffrement protège les données enregistrées et les sauvegardes. Il ne protège pas d'un appareil infecté ou d'une extension malveillante pendant que le coffre est ouvert.
+
 ## Sauvegardes
 
-Les fichiers `cpts-sauvegarde-*.json` contiennent tes adresses et tes pseudos. Ils sont exclus par `.gitignore` pour ne pas finir dans un dépôt public par accident.
+Les fichiers `cpts-sauvegarde-*.json` contiennent tes adresses, tes pseudos et tes mots de passe chiffrés. Ils sont exclus par `.gitignore` pour ne pas finir dans un dépôt public par accident.
